@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# Build outputs
+frontend/dist/
+frontend/build/
+
+# Database & logs
+*.db
+*.db-journal
+backend/prisma/*.db
+backend/prisma/*.db-journal
+*.log
+
+# Environment variables (secrets/passwords)
+.env
+backend/.env
+frontend/.env
+!.env.example
+!backend/.env.example
+
+# IDE & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

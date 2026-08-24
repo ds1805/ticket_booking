@@ -1,0 +1,202 @@
+// Prisma schema for Ticket Booking System
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  ORGANISER
+  CUSTOMER
+}
+
+enum EventStatus {
+  UPCOMING
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum SeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  EXPIRED
+  CONVERTED
+}
+
+model User {
+  id            String          @id @default(uuid())
+  name          String
+  email         String          @unique
+  password      String
+  role          Role            @default(CUSTOMER)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  events        Event[]         @relation("OrganiserEvents")
+  heldSeats     ShowSeat[]      @relation("UserHeldSeats")
+  bookings      Booking[]
+  waitlists     Waitlist[]
+  notifications Notification[]
+}
+
+model Venue {
+  id          String         @id @default(uuid())
+  name        String
+  city        String
+  address     String
+  totalRows   Int
+  totalCols   Int
+  createdAt   DateTime       @default(now())
+  
+  categories  SeatCategory[]
+  venueSeats  VenueSeat[]
+  events      Event[]
+}
+
+model SeatCategory {
+  id          String      @id @default(uuid())
+  venueId     String
+  venue       Venue       @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  name        String      // e.g. VIP, Premium, Standard
+  color       String      // CSS hex color code, e.g. #8b5cf6, #3b82f6
+  basePrice   Float
+  
+  venueSeats  VenueSeat[]
+  showSeats   ShowSeat[]
+  waitlists   Waitlist[]
+}
+
+model VenueSeat {
+  id          String       @id @default(uuid())
+  venueId     String
+  venue       Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  categoryId  String
+  category    SeatCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  rowLabel    String       // e.g. "A", "B", "C"
+  colNumber   Int          // e.g. 1, 2, 3
+  seatCode    String       // e.g. "A1", "B4"
+
+  showSeats   ShowSeat[]
+}
+
+model Event {
+  id              String       @id @default(uuid())
+  title           String
+  description     String
+  category        String       // Movie, Concert, Comedy, Sports
+  imageUrl        String
+  venueId         String
+  venue           Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  organiserId     String
+  organiser       User         @relation("OrganiserEvents", fields: [organiserId], references: [id])
+  eventDate       DateTime
+  durationMinutes Int          @default(120)
+  status          EventStatus  @default(UPCOMING)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  showSeats       ShowSeat[]
+  bookings        Booking[]
+  waitlists       Waitlist[]
+}
+
+model ShowSeat {
+  id            String       @id @default(uuid())
+  eventId       String
+  event         Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  venueSeatId   String
+  venueSeat     VenueSeat    @relation(fields: [venueSeatId], references: [id], onDelete: Cascade)
+  categoryId    String
+  category      SeatCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  seatCode      String
+  price         Float
+  status        SeatStatus   @default(AVAILABLE)
+  
+  heldByUserId  String?
+  heldByUser    User?        @relation("UserHeldSeats", fields: [heldByUserId], references: [id], onDelete: SetNull)
+  holdExpiresAt DateTime?
+  
+  version       Int          @default(1) // Optimistic locking version
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  bookingSeats  BookingSeat[]
+  offeredWaitlists Waitlist[]  @relation("OfferedSeat")
+
+  @@unique([eventId, venueSeatId])
+  @@index([eventId, status])
+  @@index([holdExpiresAt])
+}
+
+model Booking {
+  id           String        @id @default(uuid())
+  bookingRef   String        @unique // BK-XXXXXX
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId      String
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  totalAmount  Float
+  status       BookingStatus @default(CONFIRMED)
+  qrCodeData   String?       // Base64 QR code image data
+  createdAt    DateTime      @default(now())
+
+  bookingSeats BookingSeat[]
+}
+
+model BookingSeat {
+  id         String   @id @default(uuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  showSeatId String
+  showSeat   ShowSeat @relation(fields: [showSeatId], references: [id], onDelete: Cascade)
+  price      Float
+}
+
+model Waitlist {
+  id             String         @id @default(uuid())
+  eventId        String
+  event          Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId     String
+  category       SeatCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  queuePosition  Int
+  status         WaitlistStatus @default(WAITING)
+  
+  offeredSeatId  String?
+  offeredSeat    ShowSeat?      @relation("OfferedSeat", fields: [offeredSeatId], references: [id], onDelete: SetNull)
+  offerExpiresAt DateTime?
+  
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([eventId, categoryId, status])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   // BOOKING, HOLD, WAITLIST_OFFER
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
